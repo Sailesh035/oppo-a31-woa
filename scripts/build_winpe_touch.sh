@@ -16,19 +16,21 @@ cat > "$PATCH_DIR/diag.cmd" << 'EOF'
 @echo off
 title OPPO A31 WIN10 ARM64 TOUCH
 color 1F
-mode con: cols=72 lines=48 2>nul
-echo === OPPO A31 (MT6765) TOUCH ===
+mode con: cols=72 lines=52 2>nul
+echo === OPPO A31 (MT6765) TOUCH v2 ===
 drvload X:\Windows\System32\mtk_nvt_touch\mtk_nvt_touch.inf
 echo drvload exit=%ERRORLEVEL%
+ping -n 3 127.0.0.1 >nul
 echo.
-echo [sc query mtk_nvt_touch]
-sc query mtk_nvt_touch
-echo [sc query vhf]
-sc query vhf
-echo [HID Class Devices]
-pnputil /enum-devices /connected /class HIDClass
+echo [MtkNvtDiag - BEFORE TOUCH]
+reg query HKLM\SOFTWARE\MtkNvtDiag
 echo.
-echo [Ready! Try tapping/dragging!]
+echo [Touch/drag screen for 3 sec, then wait...]
+ping -n 6 127.0.0.1 >nul
+echo [MtkNvtDiag - AFTER TOUCH]
+reg query HKLM\SOFTWARE\MtkNvtDiag
+echo.
+echo [Type "reg query HKLM\SOFTWARE\MtkNvtDiag" to re-check]
 EOF
 sed -i 's/\r$//; s/$/\r/' "$PATCH_DIR/diag.cmd"
 

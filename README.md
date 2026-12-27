@@ -14,7 +14,7 @@ Experimental UEFI (EDK2) and Windows 10 IoT Enterprise LTSC 2021 ARM64 (`10.0.19
   - 8-core SMP `MADT`/`DSDT` tables (`CLU0/CPU0..3`, `CLU1/CPU4..7`) boot without BSOD; Cluster 1 bring-up is still pending.
 - **Touchscreen (Novatek `NF_NT36525B`, `HLT` panel on `spi3@11013000`)**:
   - **UEFI live touch works** (`v22`) after clamping SPI3 writes to Novatek's 128-byte (`0x80`) page boundary.
-  - **Windows ARM64 KMDF + VHF driver (`mtk_nvt_touch.sys`)**: Cross-compiles with `clang` + `lld-link` against WDK `10.0.26100.0`, binds to `ACPI\NVT3652\0` (`drvload` exits 0). Currently testing a PE32+ image layout fix for `Problem 39 / 0xc0000018 (STATUS_CONFLICTING_ADDRESSES)`.
+  - **Windows 10 ARM64 live touch WORKS** (`mtk_nvt_touch.sys` v2) — native ARM64 KMDF + VHF multi-touch driver cross-compiled with `clang` + `lld-link` against WDK `10.0.26100.0`, test-signed, bound to `ACPI\NVT3652\0` (`Status: Started`), exposing `HID-compliant touch screen` (`Confidence` + `Scan Time` descriptor, 100 Hz SPI3 polling of `0x21C00`).
 
 ## Repository Layout
 

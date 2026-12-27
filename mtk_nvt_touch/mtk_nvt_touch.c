@@ -86,7 +86,11 @@ static const UCHAR g_HidReportDescriptor[] = {
     0x75, 0x01,                         /*     Report Size (1) */ \
     0x95, 0x01,                         /*     Report Count (1) */ \
     0x81, 0x02,                         /*     Input (Data, Var, Abs) */ \
-    0x75, 0x07,                         /*     Report Size (7) - padding */ \
+    0x09, 0x47,                         /*     Usage (Confidence) */ \
+    0x75, 0x01,                         /*     Report Size (1) */ \
+    0x95, 0x01,                         /*     Report Count (1) */ \
+    0x81, 0x02,                         /*     Input (Data, Var, Abs) */ \
+    0x75, 0x06,                         /*     Report Size (6) - padding */ \
     0x95, 0x01,                         /*     Report Count (1) */ \
     0x81, 0x03,                         /*     Input (Const, Var, Abs) */ \
     0x09, 0x51,                         /*     Usage (Contact Identifier) */ \
@@ -123,6 +127,14 @@ static const UCHAR g_HidReportDescriptor[] = {
     0x95, 0x01,                         //   Report Count (1)
     0x81, 0x02,                         //   Input (Data, Var, Abs)
 
+    /* Scan Time (100us units, wrapping 16-bit) */
+    0x09, 0x56,                         //   Usage (Scan Time)
+    0x15, 0x00,                         //   Logical Minimum (0)
+    0x27, 0xFF, 0xFF, 0x00, 0x00,       //   Logical Maximum (65535)
+    0x75, 0x10,                         //   Report Size (16)
+    0x95, 0x01,                         //   Report Count (1)
+    0x81, 0x02,                         //   Input (Data, Var, Abs)
+
     /* Feature report: Contact Count Maximum */
     0x85, REPORT_ID_MAX_COUNT,          //   Report ID (2)
     0x09, 0x55,                         //   Usage (Contact Count Maximum)
@@ -136,7 +148,7 @@ static const UCHAR g_HidReportDescriptor[] = {
 
 #pragma pack(push, 1)
 typedef struct _TOUCH_CONTACT {
-    UCHAR  TipSwitch;
+    UCHAR  Flags;     /* bit0 = TipSwitch, bit1 = Confidence */
     UCHAR  ContactId;
     USHORT X;
     USHORT Y;
@@ -146,6 +158,7 @@ typedef struct _TOUCH_INPUT_REPORT {
     UCHAR         ReportId;
     TOUCH_CONTACT Contacts[MAX_CONTACTS];
     UCHAR         ContactCount;
+    USHORT        ScanTime;
 } TOUCH_INPUT_REPORT;
 #pragma pack(pop)
 
@@ -156,11 +169,31 @@ typedef struct _DEVICE_CONTEXT {
     VHFHANDLE       VhfHandle;
     WDFTIMER        PollTimer;
     WDFSPINLOCK     SpiLock;
+    WDFWORKITEM     DiagWorkItem;
     ULONG           PrevMask;
+    USHORT          ScanTime;
     BOOLEAN         FwRecoveryTried;
     BOOLEAN         MappedSpi;
     BOOLEAN         MappedGpio;
     BOOLEAN         MappedInfra;
+    /* Live diagnostic counters exported to HKLM\SOFTWARE\MtkNvtDiag */
+    ULONG           InitVer;
+    ULONG           InitRst;
+    ULONG           FwReload;
+    ULONG           AfterVer;
+    ULONG           AfterRst;
+    ULONG           Polls;
+    ULONG           Irq;
+    ULONG           LiveRst;
+    ULONG           Pd0;
+    ULONG           Pd4;
+    ULONG           Touches;
+    ULONG           VhfSubmits;
+    ULONG           VhfStatus;
+    ULONG           LastX;
+    ULONG           LastY;
+    ULONG           LastB0;
+    ULONG           DiagBusy;
 } DEVICE_CONTEXT, *PDEVICE_CONTEXT;
 
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(DEVICE_CONTEXT, GetDeviceContext);
@@ -170,7 +203,55 @@ EVT_WDF_DRIVER_DEVICE_ADD EvtDeviceAdd;
 EVT_WDF_DEVICE_PREPARE_HARDWARE EvtPrepareHardware;
 EVT_WDF_DEVICE_RELEASE_HARDWARE EvtReleaseHardware;
 EVT_WDF_TIMER EvtPollTimer;
+EVT_WDF_WORKITEM EvtDiagWorkItem;
 EVT_VHF_ASYNC_OPERATION EvtVhfGetFeature;
+
+static VOID RegWriteDword(HANDLE Key, PCWSTR Name, ULONG Val)
+{
+    UNICODE_STRING ValName;
+    RtlInitUnicodeString(&ValName, Name);
+    ZwSetValueKey(Key, &ValName, 0, REG_DWORD, &Val, sizeof(Val));
+}
+
+static VOID WriteDiagToRegistry(PDEVICE_CONTEXT Ctx)
+{
+    UNICODE_STRING KeyPath;
+    OBJECT_ATTRIBUTES Oa;
+    HANDLE Key = NULL;
+    ULONG Disp = 0;
+
+    RtlInitUnicodeString(&KeyPath, L"\\Registry\\Machine\\SOFTWARE\\MtkNvtDiag");
+    InitializeObjectAttributes(&Oa, &KeyPath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+    if (!NT_SUCCESS(ZwCreateKey(&Key, KEY_SET_VALUE, &Oa, 0, NULL, REG_OPTION_VOLATILE, &Disp))) {
+        return;
+    }
+
+    RegWriteDword(Key, L"InitVer",    Ctx->InitVer);
+    RegWriteDword(Key, L"InitRst",    Ctx->InitRst);
+    RegWriteDword(Key, L"FwReload",   Ctx->FwReload);
+    RegWriteDword(Key, L"AfterVer",   Ctx->AfterVer);
+    RegWriteDword(Key, L"AfterRst",   Ctx->AfterRst);
+    RegWriteDword(Key, L"Polls",      Ctx->Polls);
+    RegWriteDword(Key, L"Irq",        Ctx->Irq);
+    RegWriteDword(Key, L"LiveRst",    Ctx->LiveRst);
+    RegWriteDword(Key, L"Pd0",        Ctx->Pd0);
+    RegWriteDword(Key, L"Pd4",        Ctx->Pd4);
+    RegWriteDword(Key, L"Touches",    Ctx->Touches);
+    RegWriteDword(Key, L"VhfSubmits", Ctx->VhfSubmits);
+    RegWriteDword(Key, L"VhfStatus",  Ctx->VhfStatus);
+    RegWriteDword(Key, L"LastX",      Ctx->LastX);
+    RegWriteDword(Key, L"LastY",      Ctx->LastY);
+    RegWriteDword(Key, L"LastB0",     Ctx->LastB0);
+    ZwClose(Key);
+}
+
+VOID EvtDiagWorkItem(IN WDFWORKITEM WorkItem)
+{
+    WDFDEVICE Device = (WDFDEVICE)WdfWorkItemGetParentObject(WorkItem);
+    PDEVICE_CONTEXT Ctx = GetDeviceContext(Device);
+    WriteDiagToRegistry(Ctx);
+    Ctx->DiagBusy = 0;
+}
 
 static VOID DelayUs(ULONG Us)
 {
@@ -430,60 +511,83 @@ VOID EvtPollTimer(IN WDFTIMER Timer)
         return;
     }
 
-    /* Check GPIO 0 (IRQ active low) before hitting SPI3. */
+    Ctx->Polls++;
+    Ctx->ScanTime = (USHORT)(Ctx->ScanTime + (POLL_INTERVAL_MS * 10U));
+
+    /* Record live GPIO 0 (IRQ active low), but poll SPI3 anyway so a missed edge cannot stall touch. */
     ULONG Irq = READ_REGISTER_ULONG((PULONG)&Ctx->GpioBase[GPIO_DIN_0]) & 1U;
-    if (Irq != 0 && Ctx->PrevMask == 0) {
-        return;
-    }
+    Ctx->Irq = Irq;
 
     UCHAR Pd[32] = { 0 };
+    UCHAR LiveRst = 0;
     WdfSpinLockAcquire(Ctx->SpiLock);
     NvtSetPage(Ctx, NVT_EVENT_BUF_ADDR);
+    if ((Ctx->Polls % 25U) == 1U) {
+        NvtRead(Ctx, 0x60, &LiveRst, 2);
+        Ctx->LiveRst = LiveRst;
+    }
     NvtRead(Ctx, 0x00, Pd, 30);
     WdfSpinLockRelease(Ctx->SpiLock);
 
+    Ctx->Pd0 = ((ULONG)Pd[0] << 24) | ((ULONG)Pd[1] << 16) | ((ULONG)Pd[2] << 8) | (ULONG)Pd[3];
+    Ctx->Pd4 = ((ULONG)Pd[4] << 24) | ((ULONG)Pd[5] << 16) | ((ULONG)Pd[6] << 8) | (ULONG)Pd[7];
+
     /* Skip Novatek recovery/init patterns (0x77 / 0xFE / 0xFD). */
-    if ((Pd[0] == 0x77 && Pd[1] == 0x77) ||
-        (Pd[0] == 0xFE && Pd[1] == 0xFE) ||
-        (Pd[0] == 0xFD && Pd[1] == 0xFD)) {
-        return;
-    }
+    BOOLEAN ValidFrame = !((Pd[0] == 0x77 && Pd[1] == 0x77) ||
+                           (Pd[0] == 0xFE && Pd[1] == 0xFE) ||
+                           (Pd[0] == 0xFD && Pd[1] == 0xFD));
 
-    TOUCH_INPUT_REPORT Report;
-    RtlZeroMemory(&Report, sizeof(Report));
-    Report.ReportId = REPORT_ID_TOUCH;
+    if (ValidFrame) {
+        TOUCH_INPUT_REPORT Report;
+        RtlZeroMemory(&Report, sizeof(Report));
+        Report.ReportId = REPORT_ID_TOUCH;
+        Report.ScanTime = Ctx->ScanTime;
 
-    ULONG CurMask = 0;
-    UCHAR Count = 0;
-    for (ULONG i = 0; i < MAX_CONTACTS; i++) {
-        ULONG pos = i * 6;
-        if (pos + 4 >= 30) break;
-        UCHAR b0 = Pd[pos];
-        UCHAR pid = (UCHAR)((b0 >> 3) - 1);
-        UCHAR status = b0 & 0x07;
-        if (pid < MAX_CONTACTS && (status == 0x01 || status == 0x02)) {
-            USHORT x = (USHORT)(((ULONG)Pd[pos + 1] << 4) | (Pd[pos + 3] >> 4));
-            USHORT y = (USHORT)(((ULONG)Pd[pos + 2] << 4) | (Pd[pos + 3] & 0x0F));
-            if (x < PANEL_WIDTH && y < PANEL_HEIGHT) {
-                Report.Contacts[Count].TipSwitch = 1;
-                Report.Contacts[Count].ContactId = pid;
-                Report.Contacts[Count].X = x;
-                Report.Contacts[Count].Y = y;
-                CurMask |= (1U << pid);
-                Count++;
+        ULONG CurMask = 0;
+        UCHAR Count = 0;
+        for (ULONG i = 0; i < MAX_CONTACTS; i++) {
+            ULONG pos = i * 6;
+            if (pos + 4 >= 29) break;
+            UCHAR b0 = Pd[pos];
+            UCHAR pid = (UCHAR)((b0 >> 3) - 1);
+            UCHAR status = b0 & 0x07;
+            if (pid < MAX_CONTACTS && (status == 0x01 || status == 0x02)) {
+                USHORT x = (USHORT)(((ULONG)Pd[pos + 1] << 4) | (Pd[pos + 3] >> 4));
+                USHORT y = (USHORT)(((ULONG)Pd[pos + 2] << 4) | (Pd[pos + 3] & 0x0F));
+                if (x < PANEL_WIDTH && y < PANEL_HEIGHT) {
+                    Report.Contacts[Count].Flags     = 0x03; /* TipSwitch=1, Confidence=1 */
+                    Report.Contacts[Count].ContactId = pid;
+                    Report.Contacts[Count].X         = x;
+                    Report.Contacts[Count].Y         = y;
+                    CurMask |= (1U << pid);
+                    Ctx->LastX  = x;
+                    Ctx->LastY  = y;
+                    Ctx->LastB0 = b0;
+                    Count++;
+                }
             }
+        }
+
+        if (Count > 0) {
+            Ctx->Touches += Count;
+        }
+
+        /* Submit report on any contact active OR on final lift-up (PrevMask != 0 -> CurMask == 0). */
+        if (Count > 0 || Ctx->PrevMask != 0) {
+            Report.ContactCount = Count;
+            HID_XFER_PACKET Xfer;
+            Xfer.reportBuffer    = (PUCHAR)&Report;
+            Xfer.reportBufferLen = sizeof(Report);
+            Xfer.reportId        = REPORT_ID_TOUCH;
+            Ctx->VhfStatus = (ULONG)VhfReadReportSubmit(Ctx->VhfHandle, &Xfer);
+            Ctx->VhfSubmits++;
+            Ctx->PrevMask = CurMask;
         }
     }
 
-    /* Submit report on any contact active OR on final lift-up (PrevMask != 0 -> CurMask == 0). */
-    if (Count > 0 || Ctx->PrevMask != 0) {
-        Report.ContactCount = Count;
-        HID_XFER_PACKET Xfer;
-        Xfer.reportBuffer    = (PUCHAR)&Report;
-        Xfer.reportBufferLen = sizeof(Report);
-        Xfer.reportId        = REPORT_ID_TOUCH;
-        VhfReadReportSubmit(Ctx->VhfHandle, &Xfer);
-        Ctx->PrevMask = CurMask;
+    if (Ctx->DiagWorkItem && ((Ctx->Polls % 25U) == 1U || Ctx->PrevMask != 0) && Ctx->DiagBusy == 0) {
+        Ctx->DiagBusy = 1;
+        WdfWorkItemEnqueue(Ctx->DiagWorkItem);
     }
 }
 
@@ -518,12 +622,27 @@ NTSTATUS EvtPrepareHardware(
 
     /* If UEFI did not pre-load NT36525B firmware (or chip reset), try loading nvt_hlt.bin. */
     UCHAR Fi[4] = { 0 };
+    UCHAR Rst = 0;
     NvtSetPage(Ctx, NVT_EVENT_BUF_ADDR | 0x78);
     NvtRead(Ctx, 0x78, Fi, 3);
-    if ((UCHAR)(Fi[0] + Fi[1]) != 0xFFU) {
-        NvtTryReloadFirmware(Ctx);
-    }
     NvtSetPage(Ctx, NVT_EVENT_BUF_ADDR);
+    NvtRead(Ctx, 0x60, &Rst, 2);
+    Ctx->InitVer = ((ULONG)Fi[0] << 8) | (ULONG)Fi[1];
+    Ctx->InitRst = Rst;
+
+    if ((UCHAR)(Fi[0] + Fi[1]) != 0xFFU || Rst < 0xA0 || Rst > 0xAF) {
+        Ctx->FwReload = NvtTryReloadFirmware(Ctx) ? 1U : 2U;
+        Fi[0] = Fi[1] = 0;
+        Rst = 0;
+        NvtSetPage(Ctx, NVT_EVENT_BUF_ADDR | 0x78);
+        NvtRead(Ctx, 0x78, Fi, 3);
+        NvtSetPage(Ctx, NVT_EVENT_BUF_ADDR);
+        NvtRead(Ctx, 0x60, &Rst, 2);
+    }
+    Ctx->AfterVer = ((ULONG)Fi[0] << 8) | (ULONG)Fi[1];
+    Ctx->AfterRst = Rst;
+    NvtSetPage(Ctx, NVT_EVENT_BUF_ADDR);
+    WriteDiagToRegistry(Ctx);
 
     VHF_CONFIG VhfCfg;
     VHF_CONFIG_INIT(&VhfCfg,
@@ -600,6 +719,14 @@ NTSTATUS EvtDeviceAdd(
     WDF_OBJECT_ATTRIBUTES_INIT(&TimerAttr);
     TimerAttr.ParentObject = Device;
     Status = WdfTimerCreate(&TimerCfg, &TimerAttr, &Ctx->PollTimer);
+    if (!NT_SUCCESS(Status)) return Status;
+
+    WDF_WORKITEM_CONFIG WiCfg;
+    WDF_WORKITEM_CONFIG_INIT(&WiCfg, EvtDiagWorkItem);
+    WDF_OBJECT_ATTRIBUTES WiAttr;
+    WDF_OBJECT_ATTRIBUTES_INIT(&WiAttr);
+    WiAttr.ParentObject = Device;
+    Status = WdfWorkItemCreate(&WiCfg, &WiAttr, &Ctx->DiagWorkItem);
     return Status;
 }
 
