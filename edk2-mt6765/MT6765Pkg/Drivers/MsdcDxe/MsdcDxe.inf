@@ -1,0 +1,34 @@
+# MsdcDxe.inf: Read-only PIO BlockIo driver for MediaTek MT6765 MSDC (eMMC / SD)
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = MsdcDxe
+  FILE_GUID                      = 6f4d3b21-1958-4c7d-9a10-112300000001
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = MsdcDxeInitialize
+
+[Sources.common]
+  MsdcDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MT6765Pkg/MT6765Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  IoLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiBlockIoProtocolGuid       ## PRODUCES
+  gEfiDevicePathProtocolGuid    ## PRODUCES
+
+[Depex]
+  TRUE

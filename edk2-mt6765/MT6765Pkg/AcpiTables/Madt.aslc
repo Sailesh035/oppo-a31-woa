@@ -1,0 +1,107 @@
+/** @file
+*  Multiple APIC Description Table (MADT) for MediaTek MT6765 (Oppo A31)
+*
+*  GICv3 topology verified from mt6765.dtsi:
+*    - GICD (Distributor):   0x0C000000, size 0x00040000
+*    - GICR (Redistributor): 0x0C100000, size 0x00200000
+*    - Cluster 0 (Cortex-A53 x4 @ 2.3 GHz): MPIDR 0x000..0x003
+*    - Cluster 1 (Cortex-A53 x4 @ 1.8 GHz): MPIDR 0x100..0x103
+**/
+
+#include "ArmPlatform.h"
+#include <Library/AcpiLib.h>
+#include <Library/ArmLib.h>
+#include <Library/PcdLib.h>
+#include <IndustryStandard/Acpi.h>
+
+#define MT6765_GICR_DISCOVERY_LENGTH  0x00200000
+
+// Explicit initializer matching MdePkg/Include/IndustryStandard/Acpi60.h
+// (EFI_ACPI_6_0_GICC_STRUCTURE_INIT is not defined in upstream tianocore/edk2).
+#define MT6765_GICC_STRUCTURE_INIT(GicId, AcpiCpuUid, MpIdr, Flags, PmuIrq, \
+                                   GicBase, GicVBase, GicHBase, GsivId,     \
+                                   GicRBase, EfficiencyClass)               \
+  {                                                                         \
+    EFI_ACPI_6_0_GIC,                                                       \
+    sizeof (EFI_ACPI_6_0_GIC_STRUCTURE),                                    \
+    EFI_ACPI_RESERVED_WORD,                                                 \
+    GicId,                                                                  \
+    AcpiCpuUid,                                                             \
+    Flags,                                                                  \
+    0,                          /* ParkingProtocolVersion */                \
+    PmuIrq,                     /* PerformanceInterruptGsiv */              \
+    0,                          /* ParkedAddress */                         \
+    GicBase,                    /* PhysicalBaseAddress */                   \
+    GicVBase,                   /* GICV */                                  \
+    GicHBase,                   /* GICH */                                  \
+    GsivId,                     /* VGICMaintenanceInterrupt */              \
+    GicRBase,                   /* GICRBaseAddress */                       \
+    MpIdr,                      /* MPIDR */                                 \
+    EfficiencyClass,            /* ProcessorPowerEfficiencyClass */         \
+    { EFI_ACPI_RESERVED_BYTE, EFI_ACPI_RESERVED_BYTE, EFI_ACPI_RESERVED_BYTE } \
+  }
+
+#pragma pack (1)
+
+typedef struct {
+  EFI_ACPI_6_0_MULTIPLE_APIC_DESCRIPTION_TABLE_HEADER   Header;
+  EFI_ACPI_6_0_GIC_STRUCTURE                            GicInterfaces[FixedPcdGet32 (PcdCoreCount)];
+  EFI_ACPI_6_0_GIC_DISTRIBUTOR_STRUCTURE                GicDistributor;
+  EFI_ACPI_6_1_GICR_STRUCTURE                           Gicr;
+} MULTIPLE_APIC_DESCRIPTION_TABLE;
+
+#pragma pack ()
+
+MULTIPLE_APIC_DESCRIPTION_TABLE Madt = {
+  {
+    ARM_ACPI_HEADER (
+      EFI_ACPI_6_0_MULTIPLE_APIC_DESCRIPTION_TABLE_SIGNATURE,
+      MULTIPLE_APIC_DESCRIPTION_TABLE,
+      EFI_ACPI_6_0_MULTIPLE_APIC_DESCRIPTION_TABLE_REVISION
+    ),
+    0, // LocalApicAddress
+    0, // Flags
+  },
+  {
+    // Primary core MUST be first (ACPI spec).
+    // Pure GICv3 system-register mode: PhysicalBaseAddress (GicBase) = 0; GICR range is below.
+    MT6765_GICC_STRUCTURE_INIT ( // Cluster 0, Core 0 (A53 @ 2.3 GHz)
+      0, 0, GET_MPID (0, 0), EFI_ACPI_6_0_GIC_ENABLED, 23,
+      0, 0, 0, 25, 0, 1),
+#if (FixedPcdGet32 (PcdCoreCount) == 8)
+    MT6765_GICC_STRUCTURE_INIT ( // Cluster 0, Core 1
+      1, 1, GET_MPID (0, 1), EFI_ACPI_6_0_GIC_ENABLED, 23,
+      0, 0, 0, 25, 0, 1),
+    MT6765_GICC_STRUCTURE_INIT ( // Cluster 0, Core 2
+      2, 2, GET_MPID (0, 2), EFI_ACPI_6_0_GIC_ENABLED, 23,
+      0, 0, 0, 25, 0, 1),
+    MT6765_GICC_STRUCTURE_INIT ( // Cluster 0, Core 3
+      3, 3, GET_MPID (0, 3), EFI_ACPI_6_0_GIC_ENABLED, 23,
+      0, 0, 0, 25, 0, 1),
+    MT6765_GICC_STRUCTURE_INIT ( // Cluster 1, Core 0 (A53 @ 1.8 GHz)
+      4, 4, GET_MPID (1, 0), EFI_ACPI_6_0_GIC_ENABLED, 23,
+      0, 0, 0, 25, 0, 0),
+    MT6765_GICC_STRUCTURE_INIT ( // Cluster 1, Core 1
+      5, 5, GET_MPID (1, 1), EFI_ACPI_6_0_GIC_ENABLED, 23,
+      0, 0, 0, 25, 0, 0),
+    MT6765_GICC_STRUCTURE_INIT ( // Cluster 1, Core 2
+      6, 6, GET_MPID (1, 2), EFI_ACPI_6_0_GIC_ENABLED, 23,
+      0, 0, 0, 25, 0, 0),
+    MT6765_GICC_STRUCTURE_INIT ( // Cluster 1, Core 3
+      7, 7, GET_MPID (1, 3), EFI_ACPI_6_0_GIC_ENABLED, 23,
+      0, 0, 0, 25, 0, 0),
+#endif
+  },
+  // GICv3 Distributor (0x0C000000)
+  EFI_ACPI_6_0_GIC_DISTRIBUTOR_INIT (0, FixedPcdGet64 (PcdGicDistributorBase), 0, 3),
+  // GICv3 Redistributor discovery range (0x0C100000, size 0x00200000)
+  {
+    EFI_ACPI_6_1_GICR,
+    sizeof (EFI_ACPI_6_1_GICR_STRUCTURE),
+    EFI_ACPI_RESERVED_WORD,
+    FixedPcdGet64 (PcdGicRedistributorsBase),
+    MT6765_GICR_DISCOVERY_LENGTH,
+  }
+};
+
+VOID* CONST ReferenceAcpiTable = &Madt;

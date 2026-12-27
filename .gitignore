@@ -1,0 +1,34 @@
+# Large disk / boot / firmware images
+*.img
+*.bin
+*.wim
+*.iso
+*.ofp
+*.dtb
+*.dtbo
+
+# Windows EFI & proprietary dumps
+win10_efi/
+tp_fw/
+unpacked/
+verify_out/
+
+# Driver build outputs & signing material
+mtk_nvt_touch/out/
+*.sys
+*.cat
+*.pfx
+*.cer
+*.pvk
+*.pdb
+
+# Upstream EDK2 clones & build workspace
+edk2-mt6765/edk2/
+edk2-mt6765/edk2-platforms/
+edk2-mt6765/workspace/
+
+# Python / OS / editor noise
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

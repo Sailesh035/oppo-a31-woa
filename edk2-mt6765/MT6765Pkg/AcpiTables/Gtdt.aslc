@@ -1,0 +1,54 @@
+/** @file
+*  Generic Timer Description Table (GTDT) for MediaTek MT6765 (Oppo A31)
+*
+*  ARMv8 Generic Timer GSIVs (PPI n => GSIV 16 + n, from mt6765.dtsi):
+*    - Secure Physical Timer:     PPI 13 -> GSIV 29
+*    - Non-Secure Physical Timer: PPI 14 -> GSIV 30
+*    - Virtual Timer:             PPI 11 -> GSIV 27
+*    - Hypervisor (EL2) Timer:    PPI 10 -> GSIV 26
+*  WatchdogCount = 0 because MT6765 WDT (0x10007000) is not SBSA-compliant.
+**/
+
+#include "ArmPlatform.h"
+#include <Library/AcpiLib.h>
+#include <Library/PcdLib.h>
+#include <IndustryStandard/Acpi.h>
+
+#define SYSTEM_TIMER_BASE_ADDRESS  0xFFFFFFFFFFFFFFFF
+
+#define GTDT_TIMER_LEVEL_TRIGGERED 0
+#define GTDT_TIMER_ACTIVE_LOW      EFI_ACPI_5_1_GTDT_TIMER_FLAG_TIMER_INTERRUPT_POLARITY
+#define GTDT_GTIMER_FLAGS          (GTDT_TIMER_ACTIVE_LOW | GTDT_TIMER_LEVEL_TRIGGERED)
+
+#pragma pack (1)
+
+typedef struct {
+  EFI_ACPI_5_1_GENERIC_TIMER_DESCRIPTION_TABLE  Gtdt;
+} GENERIC_TIMER_DESCRIPTION_TABLE;
+
+#pragma pack ()
+
+GENERIC_TIMER_DESCRIPTION_TABLE Gtdt = {
+  {
+    ARM_ACPI_HEADER (
+      EFI_ACPI_5_1_GENERIC_TIMER_DESCRIPTION_TABLE_SIGNATURE,
+      GENERIC_TIMER_DESCRIPTION_TABLE,
+      EFI_ACPI_5_1_GENERIC_TIMER_DESCRIPTION_TABLE_REVISION
+    ),
+    SYSTEM_TIMER_BASE_ADDRESS,                    // CntControlBasePhysicalAddress
+    0,                                            // Reserved
+    FixedPcdGet32 (PcdArmArchTimerSecIntrNum),    // SecurePL1TimerGSIV (29)
+    GTDT_GTIMER_FLAGS,                            // SecurePL1TimerFlags
+    FixedPcdGet32 (PcdArmArchTimerIntrNum),       // NonSecurePL1TimerGSIV (30)
+    GTDT_GTIMER_FLAGS,                            // NonSecurePL1TimerFlags
+    FixedPcdGet32 (PcdArmArchTimerVirtIntrNum),   // VirtualTimerGSIV (27)
+    GTDT_GTIMER_FLAGS,                            // VirtualTimerFlags
+    FixedPcdGet32 (PcdArmArchTimerHypIntrNum),    // NonSecurePL2TimerGSIV (26)
+    GTDT_GTIMER_FLAGS,                            // NonSecurePL2TimerFlags
+    0xFFFFFFFFFFFFFFFF,                           // CntReadBasePhysicalAddress
+    0,                                            // PlatformTimerCount
+    0                                             // PlatformTimerOffset
+  }
+};
+
+VOID* CONST ReferenceAcpiTable = &Gtdt;
