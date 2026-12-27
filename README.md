@@ -25,6 +25,8 @@ Experimental UEFI (EDK2) and Windows 10 IoT Enterprise LTSC 2021 ARM64 (`10.0.19
   - `MT6765Pkg/Library/PlatformBootManagerLib/PlatformBm.c` — fast `nvt_hlt.bin` SPI3 pre-load.
 - [`mtk_nvt_touch/`](mtk_nvt_touch/) — Windows 10 ARM64 KMDF + Virtual HID Framework (`vhf.sys`) driver for `NT36525B`.
   - `mtk_nvt_touch.c`, `mtk_nvt_touch.inf`, `build_clang_wsl.sh`, `build_driver.cmd`.
+  - `out/` — test-signed built artifacts (`mtk_nvt_touch.sys`, `.inf`, `.cat`; supply your own `nvt_hlt.bin`).
+- [`prebuilt/`](prebuilt/) — built Oppo A31 UEFI boot image (`boot-uefi-oppo-a31.img`) and early boot assembly probes (`test_alive.img`, `test_reboot_only.img`).
 - [`scripts/`](scripts/) — WSL/PowerShell helper scripts for building WinPE test images, inspecting ISO/DTB, and early boot probes.
 
 ## Key Hardware Notes (MT6765 / Oppo A31 `19581`)

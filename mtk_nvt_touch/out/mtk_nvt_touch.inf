@@ -1,0 +1,63 @@
+;
+; mtk_nvt_touch.inf - Oppo A31 (MT6765) Novatek NF_NT36525B VHF Multi-Touch Driver
+;
+
+[Version]
+Signature="$WINDOWS NT$"
+Class=HIDClass
+ClassGuid={745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Provider=%ProviderName%
+CatalogFile=mtk_nvt_touch.cat
+DriverVer=12/27/2026,1.0.0.0
+PnpLockdown=1
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[SourceDisksNames]
+1 = %DiskName%,,,""
+
+[SourceDisksFiles]
+mtk_nvt_touch.sys = 1,,
+nvt_hlt.bin       = 1,,
+
+[Manufacturer]
+%ProviderName% = Standard,NTARM64
+
+[Standard.NTARM64]
+%DeviceDesc% = MtkNvt_Device, ACPI\NVT3652
+
+[MtkNvt_Device.NT]
+CopyFiles = Drivers_Dir
+
+[Drivers_Dir]
+mtk_nvt_touch.sys
+nvt_hlt.bin
+
+[MtkNvt_Device.NT.HW]
+AddReg = MtkNvt_HW_AddReg
+
+[MtkNvt_HW_AddReg]
+HKR,,"LowerFilters",0x00010008,"vhf"
+
+[MtkNvt_Device.NT.Services]
+AddService = mtk_nvt_touch, 0x00000002, MtkNvt_Service_Inst
+
+[MtkNvt_Service_Inst]
+DisplayName    = %ServiceDesc%
+ServiceType    = 1 ; SERVICE_KERNEL_DRIVER
+StartType      = 3 ; SERVICE_DEMAND_START
+ErrorControl   = 1 ; SERVICE_ERROR_NORMAL
+ServiceBinary  = %12%\mtk_nvt_touch.sys
+
+[MtkNvt_Device.NT.Wdf]
+KmdfService = mtk_nvt_touch, MtkNvt_WdfSect
+
+[MtkNvt_WdfSect]
+KmdfLibraryVersion = 1.15
+
+[Strings]
+ProviderName = "OppoA31WoA"
+DiskName     = "MTK NT36525B Touch Driver Disk"
+DeviceDesc   = "Novatek NT36525B SPI Touchscreen (MT6765)"
+ServiceDesc  = "Oppo A31 Novatek NT36525B Touch Driver"

@@ -14,13 +14,22 @@ unpacked/
 verify_out/
 
 # Driver build outputs & signing material
-mtk_nvt_touch/out/
+mtk_nvt_touch/out/*
+!mtk_nvt_touch/out/mtk_nvt_touch.sys
+!mtk_nvt_touch/out/mtk_nvt_touch.inf
+!mtk_nvt_touch/out/mtk_nvt_touch.cat
 *.sys
+!mtk_nvt_touch/out/mtk_nvt_touch.sys
 *.cat
+!mtk_nvt_touch/out/mtk_nvt_touch.cat
 *.pfx
 *.cer
 *.pvk
 *.pdb
+
+# Allow project-built UEFI & probe images (keep proprietary firmware/OEM dumps out)
+!prebuilt/*.img
+!edk2-mt6765/BootShim/BootShim.bin
 
 # Upstream EDK2 clones & build workspace
 edk2-mt6765/edk2/
